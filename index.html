@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Format OCR Upload</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #e0f2ff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    .card {
+      background: #ffffff;
+      padding: 24px;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+      width: 100%;
+      max-width: 760px;
+    }
+
+    h1 {
+      margin-top: 0;
+      font-size: 1.4rem;
+    }
+
+    form {
+      display: grid;
+      gap: 14px;
+    }
+
+    select {
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      padding: 10px;
+    }
+
+    .hidden-file-input {
+      display: none;
+    }
+
+    button {
+      background: #2563eb;
+      color: white;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+    }
+
+    .status {
+      margin: 0;
+      font-size: 0.92rem;
+      color: #374151;
+      min-height: 1.2em;
+    }
+
+    .status.error {
+      color: #b91c1c;
+    }
+
+    .controls {
+      display: grid;
+      gap: 10px;
+    }
+
+    .drop-zone {
+      border: 2px dashed #9ca3af;
+      border-radius: 8px;
+      padding: 18px;
+      text-align: center;
+      color: #374151;
+      background: #f9fafb;
+      transition: border-color 0.2s ease, background-color 0.2s ease;
+      cursor: pointer;
+    }
+
+    .drop-zone.active {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+
+    .drop-zone-title {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .drop-zone-subtitle {
+      font-size: 0.92rem;
+      color: #6b7280;
+    }
+
+    .inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.95rem;
+      color: #374151;
+    }
+
+    .result {
+      margin-top: 18px;
+      display: grid;
+      gap: 8px;
+    }
+
+    #ocrOutput {
+      width: 100%;
+      min-height: 220px;
+      resize: vertical;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 0.9rem;
+    }
+
+    .secondary-button {
+      background: #111827;
+      margin-top: 8px;
+    }
+
+    .secondary-button:hover {
+      background: #030712;
+    }
+  </style>
+</head>
+<body>
+  <!-- First code webpage completed: multi-format OCR upload interface -->
+  <main class="card">
+    <h1>Upload Files for OCR</h1>
+    <form action="#" method="post" enctype="multipart/form-data">
+      <input id="pdfFile" name="pdfFile" class="hidden-file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" multiple required />
+      <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Choose or drag and drop files">
+        <span id="dropZoneTitle" class="drop-zone-title">Drop files here or click to choose</span>
+        <span class="drop-zone-subtitle">Supported: PDF, PNG, JPG, JPEG, WEBP, BMP, TIFF</span>
+      </div>
+      <div class="controls">
+        <label for="ocrLanguage">OCR language</label>
+        <select id="ocrLanguage" name="ocrLanguage">
+          <option value="eng" selected>English</option>
+          <option value="spa">Spanish</option>
+          <option value="fra">French</option>
+          <option value="deu">German</option>
+          <option value="ita">Italian</option>
+          <option value="por">Portuguese</option>
+        </select>
+        <label class="inline" for="scanAllPages">
+          <input id="scanAllPages" name="scanAllPages" type="checkbox" />
+          Scan all pages
+        </label>
+        <label class="inline" for="enhanceBlurryImages">
+          <input id="enhanceBlurryImages" name="enhanceBlurryImages" type="checkbox" checked />
+          Enhance blurry/low-quality scans
+        </label>
+      </div>
+      <p id="statusMessage" class="status"></p>
+      <button type="submit">Submit</button>
+    </form>
+    <section class="result">
+      <label for="ocrOutput">Scanned document content</label>
+      <textarea id="ocrOutput" placeholder="OCR output will appear here..." readonly></textarea>
+      <button id="downloadTextButton" class="secondary-button" type="button" disabled>Download OCR Text</button>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    const PDF_WORKER_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs";
+    const MAX_PAGES_TO_SCAN = 5;
+
+    const form = document.querySelector("form");
+    const fileInput = document.getElementById("pdfFile");
+    const dropZone = document.getElementById("dropZone");
+    const dropZoneTitle = document.getElementById("dropZoneTitle");
+    const ocrLanguageSelect = document.getElementById("ocrLanguage");
+    const scanAllPagesCheckbox = document.getElementById("scanAllPages");
+    const enhanceBlurryImagesCheckbox = document.getElementById("enhanceBlurryImages");
+    const statusMessage = document.getElementById("statusMessage");
+    const ocrOutput = document.getElementById("ocrOutput");
+    const downloadTextButton = document.getElementById("downloadTextButton");
+    const supportedExtensions = [".pdf", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"];
+
+    let pdfjsLib;
+
+    async function loadPdfJs() {
+      if (!pdfjsLib) {
+        pdfjsLib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs");
+        pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+      }
+      return pdfjsLib;
+    }
+
+    function showMessage(message, isError) {
+      statusMessage.textContent = message;
+      statusMessage.classList.toggle("error", Boolean(isError));
+    }
+
+    async function renderPdfPageToCanvas(pdf, pageNumber) {
+      const page = await pdf.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 2 });
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: context, viewport }).promise;
+      return canvas;
+    }
+
+    function updateDownloadButtonState() {
+      downloadTextButton.disabled = !ocrOutput.value.trim();
+    }
+
+    function getDownloadFileName() {
+      const files = fileInput.files;
+      if (!files || files.length !== 1) {
+        return "ocr-output.txt";
+      }
+      const sourceName = files[0].name.replace(/\.[^.]+$/, "");
+      return `${sourceName}.txt`;
+    }
+
+    function isPdfFile(file) {
+      return Boolean(file) && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"));
+    }
+
+    function isImageFile(file) {
+      if (!file) {
+        return false;
+      }
+      return file.type.startsWith("image/") || [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"].some((ext) => file.name.toLowerCase().endsWith(ext));
+    }
+
+    function getSelectedFiles() {
+      return Array.from(fileInput.files || []);
+    }
+
+    function handleSelectedFiles(files) {
+      if (!files.length) {
+        showMessage("", false);
+        ocrOutput.value = "";
+        dropZoneTitle.textContent = "Drop files here or click to choose";
+        updateDownloadButtonState();
+        return false;
+      }
+
+      const hasUnsupported = files.some((file) => !isPdfFile(file) && !isImageFile(file));
+      if (hasUnsupported) {
+        showMessage(`Only these formats are supported: ${supportedExtensions.join(", ")}`, true);
+        fileInput.value = "";
+        ocrOutput.value = "";
+        dropZoneTitle.textContent = "Drop files here or click to choose";
+        updateDownloadButtonState();
+        return false;
+      }
+
+      dropZoneTitle.textContent = files.length === 1 ? `Selected: ${files[0].name}` : `Selected ${files.length} files`;
+      showMessage(files.length === 1 ? `Selected file: ${files[0].name}` : `Selected ${files.length} files`, false);
+      return true;
+    }
+
+    async function extractTextFromPdf(file, selectedLanguage, scanAllPages) {
+      const lib = await loadPdfJs();
+      const fileBytes = await file.arrayBuffer();
+      const pdf = await lib.getDocument({ data: fileBytes }).promise;
+      const pagesToScan = scanAllPages ? pdf.numPages : Math.min(pdf.numPages, MAX_PAGES_TO_SCAN);
+      const extractedText = [];
+
+      for (let pageNumber = 1; pageNumber <= pagesToScan; pageNumber += 1) {
+        showMessage(`Scanning page ${pageNumber} of ${pagesToScan}...`, false);
+        const canvas = await renderPdfPageToCanvas(pdf, pageNumber);
+        const { data } = await Tesseract.recognize(canvas, selectedLanguage);
+        extractedText.push(`--- Page ${pageNumber} ---\n${data.text.trim()}`);
+      }
+
+      if (!scanAllPages && pdf.numPages > pagesToScan) {
+        extractedText.push(`\n[Only first ${pagesToScan} pages were scanned.]`);
+      }
+
+      return extractedText.join("\n\n").trim();
+    }
+
+    async function loadImageToCanvas(file) {
+      const imageUrl = URL.createObjectURL(file);
+      const image = new Image();
+      image.src = imageUrl;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      context.drawImage(image, 0, 0);
+      URL.revokeObjectURL(imageUrl);
+      return canvas;
+    }
+
+    function enhanceCanvasForOcr(canvas) {
+      const enhancedCanvas = document.createElement("canvas");
+      const scale = 1.8;
+      enhancedCanvas.width = Math.max(1, Math.floor(canvas.width * scale));
+      enhancedCanvas.height = Math.max(1, Math.floor(canvas.height * scale));
+      const enhancedContext = enhancedCanvas.getContext("2d");
+      enhancedContext.imageSmoothingEnabled = false;
+      enhancedContext.drawImage(canvas, 0, 0, enhancedCanvas.width, enhancedCanvas.height);
+      const imageData = enhancedContext.getImageData(0, 0, enhancedCanvas.width, enhancedCanvas.height);
+      const pixels = imageData.data;
+
+      for (let i = 0; i < pixels.length; i += 4) {
+        const gray = Math.round((pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3);
+        const boosted = Math.max(0, Math.min(255, (gray - 128) * 1.4 + 128));
+        const binary = boosted > 145 ? 255 : 0;
+        pixels[i] = binary;
+        pixels[i + 1] = binary;
+        pixels[i + 2] = binary;
+      }
+
+      enhancedContext.putImageData(imageData, 0, 0);
+      return enhancedCanvas;
+    }
+
+    async function extractTextFromImage(file, selectedLanguage, enhanceBlurryImages) {
+      const rawCanvas = await loadImageToCanvas(file);
+      const inputCanvas = enhanceBlurryImages ? enhanceCanvasForOcr(rawCanvas) : rawCanvas;
+      const { data } = await Tesseract.recognize(inputCanvas, selectedLanguage);
+      return data.text.trim();
+    }
+
+    fileInput.addEventListener("change", () => {
+      const files = getSelectedFiles();
+      handleSelectedFiles(files);
+    });
+
+    dropZone.addEventListener("click", () => {
+      fileInput.click();
+    });
+
+    dropZone.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    dropZone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      dropZone.classList.add("active");
+    });
+
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("active");
+    });
+
+    dropZone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      dropZone.classList.remove("active");
+      const droppedFiles = event.dataTransfer && event.dataTransfer.files;
+      if (!droppedFiles || !droppedFiles.length) {
+        return;
+      }
+
+      const droppedFile = droppedFiles[0];
+      const files = Array.from(droppedFiles);
+      if (!handleSelectedFiles(files)) {
+        return;
+      }
+
+      const fileList = new DataTransfer();
+      files.forEach((file) => fileList.items.add(file));
+      fileInput.files = fileList.files;
+    });
+
+    form.addEventListener("submit", async (event) => {
+      const files = getSelectedFiles();
+      if (!files.length) {
+        showMessage("Please choose at least one file before submitting.", true);
+        event.preventDefault();
+        return;
+      }
+
+      if (!handleSelectedFiles(files)) {
+        event.preventDefault();
+        return;
+      }
+
+      event.preventDefault();
+      ocrOutput.value = "";
+      updateDownloadButtonState();
+      showMessage("Starting OCR scan. This may take a few moments...", false);
+
+      try {
+        const selectedLanguage = ocrLanguageSelect.value;
+        const scanAllPages = scanAllPagesCheckbox.checked;
+        const enhanceBlurryImages = enhanceBlurryImagesCheckbox.checked;
+        const results = [];
+
+        for (let index = 0; index < files.length; index += 1) {
+          const file = files[index];
+          showMessage(`Scanning file ${index + 1} of ${files.length}: ${file.name}`, false);
+          let text = "";
+          if (isPdfFile(file)) {
+            text = await extractTextFromPdf(file, selectedLanguage, scanAllPages);
+          } else {
+            text = await extractTextFromImage(file, selectedLanguage, enhanceBlurryImages);
+          }
+          results.push(`=== ${file.name} ===\n${text || "[No readable text found.]"}`);
+        }
+
+        ocrOutput.value = results.join("\n\n");
+        updateDownloadButtonState();
+        showMessage("OCR scan completed.", false);
+      } catch (error) {
+        showMessage("OCR failed. Please check the files and try again.", true);
+        ocrOutput.value = "";
+        updateDownloadButtonState();
+        console.error(error);
+      }
+    });
+
+    downloadTextButton.addEventListener("click", () => {
+      const text = ocrOutput.value.trim();
+      if (!text) {
+        return;
+      }
+
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = getDownloadFileName();
+      anchor.click();
+      URL.revokeObjectURL(blobUrl);
+    });
+
+    updateDownloadButtonState();
+  </script>
+</body>
+</html>
