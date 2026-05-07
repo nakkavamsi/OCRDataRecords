@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Search Saved People</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #e0f2ff;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+      width: 100%;
+      max-width: 980px;
+      padding: 24px;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 10px;
+      align-items: end;
+    }
+
+    label {
+      font-size: 0.9rem;
+      color: #374151;
+      display: grid;
+      gap: 6px;
+    }
+
+    input {
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      padding: 10px;
+      font-size: 0.95rem;
+    }
+
+    button {
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 14px;
+      cursor: pointer;
+      color: #fff;
+      background: #2563eb;
+      font-size: 0.95rem;
+    }
+
+    .secondary {
+      background: #0f766e;
+    }
+
+    .status {
+      min-height: 1.2em;
+      margin: 10px 0 8px;
+      color: #374151;
+      font-size: 0.92rem;
+    }
+
+    .status.error {
+      color: #b91c1c;
+    }
+
+    .table-wrap {
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      overflow: auto;
+      max-height: 420px;
+      background: #fff;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid #e5e7eb;
+      text-align: left;
+      padding: 8px;
+      vertical-align: top;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+    }
+
+    .mono {
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="actions">
+      <button id="backButton" class="secondary" type="button">Back to Upload Page</button>
+    </div>
+    <h1>Retrieve Saved Person Info</h1>
+    <form id="searchForm" class="row">
+      <label for="firstNameInput">
+        First Name
+        <input id="firstNameInput" name="firstName" type="text" placeholder="e.g. John" />
+      </label>
+      <label for="lastNameInput">
+        Last Name
+        <input id="lastNameInput" name="lastName" type="text" placeholder="e.g. Doe" />
+      </label>
+      <button type="submit">Search</button>
+    </form>
+    <p id="statusMessage" class="status"></p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>File</th>
+            <th>Person #</th>
+            <th>First Name</th>
+            <th>Last Name</th>
+            <th>Full Name</th>
+            <th>DOB</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Address</th>
+            <th>Saved At</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody">
+          <tr>
+            <td colspan="10">No search results yet.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    const searchForm = document.getElementById("searchForm");
+    const firstNameInput = document.getElementById("firstNameInput");
+    const lastNameInput = document.getElementById("lastNameInput");
+    const statusMessage = document.getElementById("statusMessage");
+    const resultsBody = document.getElementById("resultsBody");
+    const backButton = document.getElementById("backButton");
+
+    function setStatus(message, isError) {
+      statusMessage.textContent = message;
+      statusMessage.classList.toggle("error", Boolean(isError));
+    }
+
+    function esc(value) {
+      return String(value || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function renderRows(rows) {
+      if (!rows.length) {
+        resultsBody.innerHTML = "<tr><td colspan=\"10\">No matching people found.</td></tr>";
+        return;
+      }
+
+      resultsBody.innerHTML = rows.map((row) => `
+        <tr>
+          <td>${esc(row.fileName)}</td>
+          <td>${esc(row.personIndex)}</td>
+          <td>${esc(row.firstName)}</td>
+          <td>${esc(row.lastName)}</td>
+          <td>${esc(row.fullName)}</td>
+          <td>${esc(row.dateOfBirth)}</td>
+          <td>${esc(row.email)}</td>
+          <td>${esc(row.phone)}</td>
+          <td class="mono">${esc(row.address)}</td>
+          <td>${esc(row.createdAt)}</td>
+        </tr>
+      `).join("");
+    }
+
+    searchForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const firstName = firstNameInput.value.trim();
+      const lastName = lastNameInput.value.trim();
+
+      if (!firstName && !lastName) {
+        setStatus("Provide first name or last name to search.", true);
+        return;
+      }
+
+      setStatus("Searching...", false);
+
+      try {
+        const params = new URLSearchParams({ firstName, lastName });
+        const response = await fetch(`/api/person-search?${params.toString()}`);
+        if (!response.ok) {
+          throw new Error(`Search failed (${response.status})`);
+        }
+        const payload = await response.json();
+        const persons = Array.isArray(payload.persons) ? payload.persons : [];
+        renderRows(persons);
+        setStatus(`Found ${persons.length} matching record(s).`, false);
+      } catch (error) {
+        setStatus("Failed to retrieve saved people.", true);
+        resultsBody.innerHTML = "<tr><td colspan=\"10\">Search failed.</td></tr>";
+      }
+    });
+
+    backButton.addEventListener("click", () => {
+      window.location.href = "/index.html";
+    });
+  </script>
+</body>
+</html>
